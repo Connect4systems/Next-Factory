@@ -14,7 +14,7 @@ from c4factory.c4_manufacturing.stock_entry_hooks import (
 
 
 class TestFinalFinishCostReconciliation(FrappeTestCase):
-    def _verify(self, work_order_cost, finished_value, precision=2):
+    def _verify(self, work_order_cost, finished_value, precision=2, wip_difference=0):
         doc = MagicMock()
         doc.get.side_effect = {
             "custom_continuous_costing": 0,
@@ -34,7 +34,7 @@ class TestFinalFinishCostReconciliation(FrappeTestCase):
             ),
             patch(
                 "c4factory.c4_manufacturing.stock_entry_hooks.frappe.db.sql",
-                return_value=[[finished_value]],
+                side_effect=[[[finished_value]], [[wip_difference]]],
             ),
         ):
             verify_final_finish_cost_reconciliation(doc)
@@ -55,6 +55,23 @@ class TestFinalFinishCostReconciliation(FrappeTestCase):
     def test_respects_higher_currency_precision(self):
         with self.assertRaises(frappe.ValidationError):
             self._verify(62070.437517399, 62070.491150033, precision=3)
+
+    def test_reported_prior_wip_rate_difference(self):
+        self._verify(
+            62070.437517399, 62100.352498414,
+            wip_difference=29.8618584207343,
+        )
+
+    def test_negative_wip_rate_difference(self):
+        self._verify(100, 90, wip_difference=-10)
+
+    def test_unexplained_difference_still_blocks(self):
+        with self.assertRaises(frappe.ValidationError):
+            self._verify(62070.437517399, 62100.352498414)
+
+    def test_difference_beyond_recorded_wip_adjustment_still_blocks(self):
+        with self.assertRaises(frappe.ValidationError):
+            self._verify(100, 110.06, wip_difference=10)
 
 
 class TestStockEntryProject(FrappeTestCase):

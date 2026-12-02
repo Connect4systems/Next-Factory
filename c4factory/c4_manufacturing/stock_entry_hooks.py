@@ -1476,7 +1476,7 @@ def on_submit_update_work_order_costing(doc, method: str | None = None) -> None:
 
 
 def verify_final_finish_cost_reconciliation(doc, method: str | None = None) -> None:
-    """Ensure final finished-goods value equals the final Work Order cost."""
+    """Reconcile finished value with transfer cost and recorded WIP rate differences."""
     if flt(doc.get("custom_continuous_costing")):
         return  # The audited asynchronous settlement verifies all receipts together.
     if not flt(doc.get("custom_uses_finish_allocation")) or not flt(
@@ -1514,19 +1514,50 @@ def verify_final_finish_cost_reconciliation(doc, method: str | None = None) -> N
             (doc.work_order,),
         )[0][0]
     )
+    # Earlier receipts may have consumed shared WIP at a moving-average rate
+    # different from their linked transfer rate. Recognize only the difference
+    # backed by submitted, source-linked raw rows; do not increase tolerance or
+    # rewrite historical receipts, ledger entries, or Work Order transfer costs.
+    wip_valuation_difference = flt(
+        frappe.db.sql(
+            """
+            SELECT COALESCE(SUM(
+                ABS(sed.basic_amount)
+                - ABS(sed.transfer_qty) * ABS(source.basic_rate)
+            ), 0)
+            FROM `tabStock Entry Detail` sed
+            INNER JOIN `tabStock Entry` se ON se.name = sed.parent
+            INNER JOIN `tabStock Entry Detail` source
+                ON source.name = sed.custom_source_transfer_detail
+               AND source.item_code = sed.item_code
+            INNER JOIN `tabStock Entry` transfer ON transfer.name = source.parent
+            WHERE se.work_order = %s
+              AND se.docstatus = 1
+              AND (se.stock_entry_type = 'Manufacture' OR se.purpose = 'Manufacture')
+              AND COALESCE(sed.is_finished_item, 0) = 0
+              AND COALESCE(sed.is_scrap_item, 0) = 0
+              AND transfer.work_order = se.work_order
+              AND transfer.docstatus = 1
+              AND transfer.stock_entry_type = 'Material Transfer for Manufacture'
+              AND source.t_warehouse = sed.s_warehouse
+            """,
+            (doc.work_order,),
+        )[0][0]
+    )
     # Compare the monetary difference at the entry's currency precision. Raw
     # transfer/rate calculations retain extra decimals (e.g. 0.05363), which
     # must not reject a variance that rounds to the allowed 0.05.
     variance = flt(
-        work_order_cost - finished_goods_value,
+        work_order_cost + wip_valuation_difference - finished_goods_value,
         doc.precision("total_incoming_value"),
     )
     if abs(variance) > 0.05:
         frappe.throw(
             _(
                 "Final Finish cost reconciliation failed. Work Order cost is {0}, "
-                "finished-product value is {1}, and variance is {2}."
-            ).format(work_order_cost, finished_goods_value, variance)
+                "finished-product value is {1}, WIP valuation difference is {2}, "
+                "and unexplained variance is {3}."
+            ).format(work_order_cost, finished_goods_value, wip_valuation_difference, variance)
         )
 
 
