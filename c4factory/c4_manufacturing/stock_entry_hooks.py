@@ -1514,7 +1514,13 @@ def verify_final_finish_cost_reconciliation(doc, method: str | None = None) -> N
             (doc.work_order,),
         )[0][0]
     )
-    variance = work_order_cost - finished_goods_value
+    # Compare the monetary difference at the entry's currency precision. Raw
+    # transfer/rate calculations retain extra decimals (e.g. 0.05363), which
+    # must not reject a variance that rounds to the allowed 0.05.
+    variance = flt(
+        work_order_cost - finished_goods_value,
+        doc.precision("total_incoming_value"),
+    )
     if abs(variance) > 0.05:
         frappe.throw(
             _(

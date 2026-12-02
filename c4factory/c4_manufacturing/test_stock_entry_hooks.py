@@ -9,7 +9,52 @@ from c4factory.c4_manufacturing.stock_entry_hooks import (
     _set_operation_cost_additional_cost,
     set_work_order_project,
     validate_finish_material_allocation,
+    verify_final_finish_cost_reconciliation,
 )
+
+
+class TestFinalFinishCostReconciliation(FrappeTestCase):
+    def _verify(self, work_order_cost, finished_value, precision=2):
+        doc = MagicMock()
+        doc.get.side_effect = {
+            "custom_continuous_costing": 0,
+            "custom_uses_finish_allocation": 1,
+            "custom_is_final_finish": 1,
+        }.get
+        doc.work_order = "WO-1"
+        doc.precision.return_value = precision
+        with (
+            patch(
+                "c4factory.c4_manufacturing.stock_entry_hooks.frappe.db.exists",
+                return_value=False,
+            ),
+            patch(
+                "c4factory.c4_manufacturing.stock_entry_hooks.frappe.db.get_value",
+                return_value=work_order_cost,
+            ),
+            patch(
+                "c4factory.c4_manufacturing.stock_entry_hooks.frappe.db.sql",
+                return_value=[[finished_value]],
+            ),
+        ):
+            verify_final_finish_cost_reconciliation(doc)
+        doc.precision.assert_called_once_with("total_incoming_value")
+
+    def test_reported_variance_within_rounded_tolerance(self):
+        self._verify(62070.437517399, 62070.491150033)
+
+    def test_positive_variance_within_rounded_tolerance(self):
+        self._verify(62070.491150033, 62070.437517399)
+
+    def test_rejects_variance_above_rounded_tolerance(self):
+        for finished_value in (99.94, 100.06):
+            with self.subTest(finished_value=finished_value):
+                with self.assertRaises(frappe.ValidationError):
+                    self._verify(100, finished_value)
+
+    def test_respects_higher_currency_precision(self):
+        with self.assertRaises(frappe.ValidationError):
+            self._verify(62070.437517399, 62070.491150033, precision=3)
 
 
 class TestStockEntryProject(FrappeTestCase):
