@@ -72,7 +72,9 @@ class WorkOrder(ERPNextWorkOrder):
 
   def validate(self):
     self._set_default_scrap_warehouse()
-    super().validate()
+    from c4factory.c4_manufacturing.production_bom import validate_work_order_with_assigned_bom
+
+    validate_work_order_with_assigned_bom(self, super().validate)
     from c4factory.api.work_order_mold import validate_and_set_mold_materials
 
     validate_and_set_mold_materials(self)

@@ -4,6 +4,19 @@ from frappe.utils import flt
 
 
 class StockEntry(ERPNextStockEntry):
+	def validate_bom(self):
+		if not self.work_order:
+			return super().validate_bom()
+
+		from erpnext.manufacturing.doctype.bom.bom import validate_bom_no
+		from c4factory.c4_manufacturing.production_bom import validate_work_order_bom
+
+		assigned_bom = frappe.db.get_value("Work Order", self.work_order, "bom_no")
+		for row in self.get("items"):
+			if row.bom_no and row.is_finished_item:
+				validator = validate_work_order_bom if row.bom_no == assigned_bom else validate_bom_no
+				validator(row.original_item or row.item_code, row.bom_no)
+
 	def distribute_additional_costs(self):
 		if not self.get("custom_continuous_costing") or self.purpose != "Manufacture":
 			return super().distribute_additional_costs()

@@ -36,7 +36,9 @@ def _validate_bom(bom_no: str, production_item: str, expected_type: str) -> obje
 
 	bom = frappe.get_doc("BOM", bom_no)
 	bom.check_permission("read")
-	if bom.docstatus != 1 or not flt(bom.get("is_active")):
+	if bom.docstatus != 1:
+		frappe.throw(_("BOM {0} must be submitted.").format(frappe.bold(bom_no)))
+	if expected_type != "Product" and not flt(bom.get("is_active")):
 		frappe.throw(_("BOM {0} must be submitted and active.").format(frappe.bold(bom_no)))
 	if bom.item != production_item:
 		frappe.throw(
