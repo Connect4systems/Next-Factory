@@ -183,3 +183,19 @@ class TestFinishMaterialAllocation(FrappeTestCase):
 			rows = _get_finish_material_allocations(wo, 5, True)
 
 		self.assertEqual(rows[0]["qty"], 60)
+
+	def test_final_finish_preserves_expensive_fractional_material_balance(self):
+		source = frappe._dict({
+			"name": "SED-FRACTIONAL", "item_code": "RWA00006",
+			"stock_uom": "Kg", "total_qty": 1.73,
+			"total_amount": 130615, "remaining_qty": 1.73 - 0.768,
+			"custom_work_order_item": None, "custom_pick_list_item": None,
+			"is_additional": False, "allocation_coverage_qty": 0,
+		})
+		with (
+			patch("c4factory.api.work_order_stock._get_available_transfer_sources", return_value=[source]),
+			patch("c4factory.api.work_order_costing.transfer_precision", return_value=9),
+		):
+			rows = _get_finish_material_allocations(self._work_order(), 5, True)
+		self.assertEqual(rows[0]["qty"], 0.962)
+		self.assertAlmostEqual(rows[0]["amount"], 72631)

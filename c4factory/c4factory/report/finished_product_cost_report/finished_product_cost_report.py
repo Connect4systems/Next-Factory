@@ -1,6 +1,6 @@
 import frappe
 from frappe import _
-from frappe.utils import getdate
+from frappe.utils import flt, getdate
 
 
 def execute(filters=None):
@@ -99,6 +99,13 @@ def get_columns():
 			"width": 130,
 		},
 		{
+			"label": _("Total Sales"),
+			"fieldname": "total_sales",
+			"fieldtype": "Currency",
+			"options": "currency",
+			"width": 140,
+		},
+		{
 			"label": _("Currency"),
 			"fieldname": "currency",
 			"fieldtype": "Link",
@@ -111,7 +118,7 @@ def get_columns():
 def get_data(filters):
 	conditions, values = get_conditions(filters)
 
-	return frappe.db.sql(
+	data = frappe.db.sql(
 		f"""
 		SELECT
 			wo.name AS work_order,
@@ -188,6 +195,9 @@ def get_data(filters):
 		values,
 		as_dict=True,
 	)
+	for row in data:
+		row["total_sales"] = flt(row.get("finished_item_qty")) * flt(row.get("sales_price"))
+	return data
 
 
 def get_conditions(filters):
